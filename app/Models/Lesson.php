@@ -32,6 +32,22 @@ class Lesson extends Model
         return $this->hasMany(UserLesson::class);
     }
 
+    /**
+     * Get the quiz questions for this lesson.
+     */
+    public function quizQuestions()
+    {
+        return $this->hasMany(QuizQuestion::class)->orderBy('position');
+    }
+
+    /**
+     * Get the quiz attempts for this lesson.
+     */
+    public function quizAttempts()
+    {
+        return $this->hasMany(QuizAttempt::class);
+    }
+
     public function quizWithoutCorrectAnswer()
     {
         $filtered = [];
@@ -41,6 +57,14 @@ class Lesson extends Model
         }
 
         return $filtered;
+    }
+
+    /**
+     * Check if this lesson has AI-generated quiz questions
+     */
+    public function hasAiGeneratedQuestions()
+    {
+        return $this->quizQuestions()->exists();
     }
 
     const TYPE_DEFAULT = 'DEFAULT';

@@ -47,7 +47,15 @@ class ClassroomController extends Controller
         $temp_content_json = $lesson->content_json;
 
         if ($lesson->type === Lesson::TYPE_QUIZ) {
-            $lesson->content_json = $lesson->quizWithoutCorrectAnswer();
+            // Prioritize AI-generated quizzes from quiz_questions table
+            if ($lesson->hasAiGeneratedQuestions()) {
+                $aiGeneratedQuestions = $lesson->quizQuestions()->with('options')->get();
+                // Convert AI-generated questions to the format expected by frontend
+                $lesson->content_json = $this->formatAiGeneratedQuestions($aiGeneratedQuestions);
+            } else {
+                // Fallback to old content_json format
+                $lesson->content_json = $lesson->quizWithoutCorrectAnswer();
+            }
         }
 
         $lessons = $course->lessons()->published()->orderBy('position')
@@ -99,7 +107,9 @@ class ClassroomController extends Controller
         $lesson->completed = $user_lesson?->completed === 1;
         $lesson->answers = $user_lesson?->answers ?? null;
 
-        if ($lesson->completed) {
+        // For completed lessons, only restore legacy JSON for non-AI quizzes.
+        // AI-generated quizzes should keep the formatted quizQuestions JSON we built above.
+        if ($lesson->completed && !$lesson->hasAiGeneratedQuestions()) {
             $lesson->content_json = $temp_content_json;
         }
 
@@ -202,33 +212,53 @@ class ClassroomController extends Controller
 
         $request->validate([
             'answers' => 'required|array|min:0',
-            'answers.*.question_id' => 'required|string',
-            'answers.*.selected_option' => 'nullable|string',
+            'answers.*.question_id' => 'required',
+            // selected_option can be string (single/true_false/type_answer) or array (multiple_select)
+            'answers.*.selected_option' => 'nullable',
         ]);
 
         $score = 0.0;
         $total = 0.0;
 
-        // Calculate score
-        $quiz = $lesson->content_json;
-        $answers = $request->input('answers');
-
-        foreach ($answers as $key => $value) {
-            $v = array_search($value['question_id'],  array_column($quiz, 'id'));
-            if ($v === false) {
-                continue;
-            }
-            $question = $quiz[$v];
-
-            if (!$question) {
-                continue;
-            }
-
-            if ($question['type'] === 'single_choice') {
+        // Check if this is an AI-generated quiz
+        if ($lesson->hasAiGeneratedQuestions()) {
+            $aiGeneratedQuestions = $lesson->quizQuestions()->with('options')->get();
+            // Handle AI-generated quiz scoring
+            $answers = $request->input('answers');
+            
+            foreach ($answers as $answer) {
+                $question = $aiGeneratedQuestions->find($answer['question_id']);
+                if (!$question) continue;
+                
                 $total++;
-
-                if ($question['correct_option'] === $value['selected_option']) {
+                
+                // Check if answer is correct based on question type
+                if ($this->isAnswerCorrect($question, $answer['selected_option'])) {
                     $score++;
+                }
+            }
+        } else {
+            // Fallback to old quiz scoring system
+            $quiz = $lesson->content_json;
+            $answers = $request->input('answers');
+
+            foreach ($answers as $key => $value) {
+                $v = array_search($value['question_id'],  array_column($quiz, 'id'));
+                if ($v === false) {
+                    continue;
+                }
+                $question = $quiz[$v];
+
+                if (!$question) {
+                    continue;
+                }
+
+                if ($question['type'] === 'single_choice') {
+                    $total++;
+
+                    if ($question['correct_option'] === $value['selected_option']) {
+                        $score++;
+                    }
                 }
             }
         }
@@ -254,5 +284,91 @@ class ClassroomController extends Controller
             'message' => 'You scored ' . $score . ' out of ' . $total,
             'score' => $scoreInPercent
         ]);
+    }
+
+    /**
+     * Format AI-generated quiz questions to match the expected frontend format
+     */
+    private function formatAiGeneratedQuestions($questions)
+    {
+        return $questions->map(function ($question) {
+            $formatted = [
+                'id' => (string) $question->id,
+                'text' => $question->question,
+                'type' => $this->mapQuestionType($question->type),
+                'options' => []
+            ];
+
+            // Add options for questions that have them
+            if ($question->options->isNotEmpty()) {
+                foreach ($question->options as $option) {
+                    $formatted['options'][] = [
+                        'id' => (string) $option->id,
+                        'text' => $option->option_text,
+                        'is_correct' => $option->is_correct
+                    ];
+                }
+            }
+
+            // Add correct_option for compatibility with existing frontend
+            if ($question->options->isNotEmpty()) {
+                $correctOption = $question->options->where('is_correct', true)->first();
+                if ($correctOption) {
+                    $formatted['correct_option'] = (string) $correctOption->id;
+                }
+            }
+
+            return $formatted;
+        })->toArray();
+    }
+
+    /**
+     * Map AI-generated question types to frontend expected types
+     */
+    private function mapQuestionType($aiType)
+    {
+        $typeMap = [
+            'MULTIPLE_CHOICE' => 'single_choice',
+            'MULTIPLE_SELECT' => 'multiple_select',
+            'TRUE_FALSE' => 'true_false',
+            'TYPE_ANSWER' => 'type_answer',
+            'PUZZLE' => 'puzzle'
+        ];
+
+        return $typeMap[$aiType] ?? 'single_choice';
+    }
+
+    /**
+     * Check if an answer is correct for AI-generated questions
+     */
+    private function isAnswerCorrect($question, $selectedOption)
+    {
+        switch ($question->type) {
+            case 'MULTIPLE_CHOICE':
+            case 'TRUE_FALSE':
+                // For single choice, check if selected option is correct
+                $correctOption = $question->options->where('is_correct', true)->first();
+                return $correctOption && $correctOption->id == $selectedOption;
+                
+            case 'MULTIPLE_SELECT':
+                // Ensure arrays
+                $selected = is_array($selectedOption) ? $selectedOption : [$selectedOption];
+                $selected = array_filter($selected, fn($v) => !is_null($v) && $v !== '');
+
+                $correctIds = $question->options->where('is_correct', true)->pluck('id')->map(fn($id) => (string)$id)->values()->toArray();
+                sort($correctIds);
+                $selectedStr = array_map(fn($id) => (string)$id, $selected);
+                sort($selectedStr);
+                return $selectedStr === $correctIds;
+                
+            case 'TYPE_ANSWER':
+            case 'PUZZLE':
+                // For text-based answers, check against metadata
+                $correctAnswer = $question->metadata['correct_answer'] ?? '';
+                return strtolower(trim($selectedOption)) === strtolower(trim($correctAnswer));
+                
+            default:
+                return false;
+        }
     }
 }

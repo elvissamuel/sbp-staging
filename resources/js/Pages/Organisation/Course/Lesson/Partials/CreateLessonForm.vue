@@ -130,7 +130,11 @@ async function generateWithAI() {
         console.log('Sending request data:', requestData);
         
         // Use axios which automatically handles CSRF tokens in Laravel
-        const response = await axios.post('/api/rag/generate-content', requestData);
+        const response = await axios.post('/api/rag/generate-content', requestData, {
+            headers: {
+                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content')
+            }
+        });
         
         console.log('Response status:', response.status);
         console.log('Response data:', response.data);

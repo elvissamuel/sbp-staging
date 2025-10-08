@@ -97,4 +97,12 @@ class User extends Authenticatable implements MustVerifyEmail
     {
         return $this->hasMany(UserLesson::class, 'user_id', 'id');
     }
+
+    /**
+     * Get the quiz attempts for this user.
+     */
+    public function quizAttempts()
+    {
+        return $this->hasMany(QuizAttempt::class);
+    }
 }

@@ -12,6 +12,7 @@ use App\Http\Controllers\OrganisationUserController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\Public\CourseController as PublicCourseController;
 use App\Http\Controllers\RagController;
+use App\Http\Controllers\QuizController;
 use App\Http\Controllers\ResourceController;
 use App\Http\Controllers\SubscriptionController;
 use App\Http\Controllers\UploadController;
@@ -64,6 +65,26 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/api/resources/upload', [ResourceController::class, 'uploadResource'])->name('resources.upload');
         Route::get('/api/resources/course/{courseId}', [ResourceController::class, 'getCourseResources'])->name('resources.course');
         Route::post('/api/resources/search', [ResourceController::class, 'searchResources'])->name('resources.search');
+    });
+
+    // Quiz Management System
+    Route::middleware(['subscribed'])->group(function () {
+        // Quiz Generation & Management (Admin/Teacher)
+        Route::post('/api/quizzes/generate', [QuizController::class, 'generateQuizzes'])->name('quizzes.generate');
+        Route::get('/api/quizzes/types', [QuizController::class, 'getQuizTypes'])->name('quizzes.types');
+        Route::get('/api/quizzes/check-content/{courseId}', [QuizController::class, 'checkCourseContent'])->name('quizzes.check-content');
+        Route::get('/api/quizzes/stats/{courseId}', [QuizController::class, 'getQuizStats'])->name('quizzes.stats');
+        Route::get('/api/quizzes/generated/{courseId}', [QuizController::class, 'getGeneratedQuizzes'])->name('quizzes.generated');
+        Route::post('/api/quizzes/assign', [QuizController::class, 'assignQuizzesToLesson'])->name('quizzes.assign');
+        Route::get('/api/quizzes/lesson/{lessonId}', [QuizController::class, 'getLessonQuizzes'])->name('quizzes.lesson');
+        Route::delete('/api/quizzes/question/{questionId}', [QuizController::class, 'deleteQuizQuestion'])->name('quizzes.question.delete');
+
+        // Quiz Taking (Students)
+        Route::post('/api/quizzes/attempt/{lessonId}/start', [QuizController::class, 'startQuizAttempt'])->name('quizzes.attempt.start');
+        Route::post('/api/quizzes/attempt/{attemptId}/answer', [QuizController::class, 'submitAnswer'])->name('quizzes.attempt.answer');
+        Route::post('/api/quizzes/attempt/{attemptId}/complete', [QuizController::class, 'completeQuizAttempt'])->name('quizzes.attempt.complete');
+        Route::get('/api/quizzes/attempt/{attemptId}/results', [QuizController::class, 'getQuizResults'])->name('quizzes.attempt.results');
+        Route::get('/api/quizzes/lesson/{lessonId}/attempts', [QuizController::class, 'getUserQuizAttempts'])->name('quizzes.lesson.attempts');
     });
 
     // Organisation

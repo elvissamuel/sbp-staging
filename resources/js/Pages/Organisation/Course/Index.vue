@@ -71,6 +71,7 @@ defineProps<{ courses: Course[] }>();
                         </DialogContent>
                     </Dialog>
 
+
                     <!-- Create Course Button -->
                     <Dialog>
                         <DialogTrigger
@@ -132,5 +133,6 @@ defineProps<{ courses: Course[] }>();
                 </div>
             </div>
         </div>
+
     </AuthenticatedLayout>
 </template>

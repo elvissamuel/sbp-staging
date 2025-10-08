@@ -19,6 +19,40 @@ class HybridRagService
     }
 
     /**
+     * Generate content using Gemini AI with a custom prompt
+     */
+    public function generateContent(string $prompt, array $options = []): string
+    {
+        try {
+            $response = $this->generateWithGemini("Custom Generation", $prompt, $options);
+            return $response;
+        } catch (\Exception $e) {
+            Log::error('Content generation failed', [
+                'prompt' => substr($prompt, 0, 100) . '...',
+                'error' => $e->getMessage()
+            ]);
+            throw $e;
+        }
+    }
+
+    /**
+     * Generate JSON content using Gemini AI with JSON mode
+     */
+    public function generateJsonContent(string $prompt, array $options = []): string
+    {
+        try {
+            $response = $this->generateWithGemini("JSON Generation", $prompt, $options, true);
+            return $response;
+        } catch (\Exception $e) {
+            Log::error('JSON content generation failed', [
+                'prompt' => substr($prompt, 0, 100) . '...',
+                'error' => $e->getMessage()
+            ]);
+            throw $e;
+        }
+    }
+
+    /**
      * Generate lesson content using RAG with vector similarity search
      */
     public function generateLessonContent(string $title, int $courseId, array $options = []): string
@@ -294,14 +328,12 @@ class HybridRagService
     /**
      * Generate content using Gemini AI
      */
-    private function generateWithGemini(string $title, string $context, array $options = []): string
+    private function generateWithGemini(string $title, string $context, array $options = [], bool $jsonMode = false): string
     {
         try {
             $prompt = $this->buildPrompt($title, $context, $options);
             
-            $response = Http::withHeaders([
-                'Content-Type' => 'application/json',
-            ])->post("https://generativelanguage.googleapis.com/v1beta/models/{$this->geminiModel}:generateContent?key={$this->geminiApiKey}", [
+            $requestData = [
                 'contents' => [
                     [
                         'parts' => [
@@ -310,12 +342,21 @@ class HybridRagService
                     ]
                 ],
                 'generationConfig' => [
-                    'temperature' => 0.7,
+                    'temperature' => $options['temperature'] ?? 0.7,
                     'topK' => 40,
                     'topP' => 0.95,
-                    'maxOutputTokens' => 2048,
+                    'maxOutputTokens' => $options['max_tokens'] ?? 4000,
                 ]
-            ]);
+            ];
+
+            // Add JSON mode if requested
+            if ($jsonMode) {
+                $requestData['generationConfig']['responseMimeType'] = 'application/json';
+            }
+
+            $response = Http::withHeaders([
+                'Content-Type' => 'application/json',
+            ])->post("https://generativelanguage.googleapis.com/v1beta/models/{$this->geminiModel}:generateContent?key={$this->geminiApiKey}", $requestData);
 
             if ($response->successful()) {
                 $data = $response->json();

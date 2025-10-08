@@ -8,8 +8,19 @@ import { lessonColumns } from "./Lesson/Partials/lesson-column";
 import { cn } from "@/lib/utils";
 import { buttonVariants } from "@/Components/ui/button";
 import LessonDataTable from "./Lesson/Partials/LessonDataTable.vue";
+import QuizGeneratorModal from "./Partials/QuizGeneratorModal.vue";
+import { BrainIcon } from "lucide-vue-next";
+import { ref } from "vue";
 
-defineProps<{ course: Course; lessons: Lesson[] }>();
+const props = defineProps<{ course: Course; lessons: Lesson[] }>();
+
+// Quiz generator modal state
+const isQuizGeneratorOpen = ref(false);
+
+function handleQuizGeneratorSuccess() {
+    // Optionally refresh the page or show a success message
+    console.log('Quiz generation completed successfully');
+}
 </script>
 
 <template>
@@ -29,7 +40,15 @@ Update your account's profile information and email address.
 </p> -->
                             </div>
 
-                            <div>
+                            <div class="flex items-center gap-3">
+                                <button
+                                    @click="isQuizGeneratorOpen = true"
+                                    :class="cn(buttonVariants({ variant: 'outline' }))"
+                                >
+                                    <BrainIcon class="size-4 mr-2" />
+                                    Generate Quiz
+                                </button>
+                                
                                 <Link
                                     :href="
                                         route('lesson.create', {
@@ -51,5 +70,12 @@ Update your account's profile information and email address.
                 </div>
             </div>
         </ManageCourseLayout>
+
+        <!-- Quiz Generator Modal -->
+        <QuizGeneratorModal
+            :course="course"
+            v-model:is-open="isQuizGeneratorOpen"
+            @success="handleQuizGeneratorSuccess"
+        />
     </AuthenticatedLayout>
 </template>
